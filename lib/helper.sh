@@ -21,6 +21,16 @@ set -u
 PATH=/usr/bin:/bin:/usr/sbin:/sbin
 export PATH
 
+# The Electron app may open its own quit confirmation after SIGTERM (for
+# active turns, background jobs, or scheduled tasks). The shell cannot tell
+# an unanswered dialog from a cancelled one, so give the user a real window
+# to answer instead of treating "main still alive after 3s" as cancellation.
+# The opener must outlive that window; otherwise a late Quit closes the app
+# with no helper left to reopen it.
+QUIET_EXIT_CHECKS=6
+CONFIRM_WAIT_CHECKS=120
+OPENER_MAIN_WAIT_CHECKS=360
+
 DRY_RUN=0
 OPENER=0
 if [ "${1:-}" = "--dry-run" ]; then
@@ -214,7 +224,7 @@ if [ "$OPENER" = "1" ]; then
 
   state_write "waiting-old-main" ""
   i=0
-  while [ "$i" -lt 120 ]; do
+  while [ "$i" -lt "$OPENER_MAIN_WAIT_CHECKS" ]; do
     if [ "$(current_phase)" = "cancelled" ]; then
       log "the restart was cancelled; opener exiting without opening"
       exit 0
@@ -231,8 +241,8 @@ if [ "$OPENER" = "1" ]; then
     sleep 0.5
     i=$((i + 1))
   done
-  if [ "$i" -ge 120 ]; then
-    log "old main did not exit in 60s; not opening a second instance"
+  if [ "$i" -ge "$OPENER_MAIN_WAIT_CHECKS" ]; then
+    log "old main did not exit in 180s; not opening a second instance"
     state_write "failed" "old-main-still-running"
     exit 1
   fi
@@ -311,19 +321,26 @@ else
     state_write "killing" "sigterm-main"
     kill -TERM "$M" 2>/dev/null || true
     state_write "waiting-host" ""
-    if ! wait_hosts_gone 6; then
-      # The main process is the quit decision point. If it is still alive, the
-      # user cancelled (or never answered) the app's confirmation. If it is
-      # already gone, the quit was confirmed; the old host may simply still be
-      # flushing, and cancelling here would be a false negative after the
-      # opener has already relaunched the app.
+    if ! wait_hosts_gone "$QUIET_EXIT_CHECKS"; then
+      # The main process is the quit decision point. A live main can mean the
+      # user is still reading DSH's own confirmation, not that they cancelled.
+      # Keep the opener alive and wait for an actual answer.
       if kill -0 "$M" 2>/dev/null; then
-        log "main still alive 3s after SIGTERM; treating the quit confirmation as cancelled"
-        state_write "cancelled" "quit-cancelled"
-        exit 4
+        log "main still alive 3s after SIGTERM; waiting up to 60s for the app's quit confirmation"
+        state_write "waiting-confirmation" ""
+        if ! wait_hosts_gone "$CONFIRM_WAIT_CHECKS"; then
+          if kill -0 "$M" 2>/dev/null; then
+            log "main is still alive after the 60s confirmation window; cancelling the restart"
+            state_write "cancelled" "quit-confirmation-timeout"
+            exit 4
+          fi
+          log "main exited after a delayed confirmation; the old host is still shutting down; waiting without cancelling"
+          wait_hosts_gone 40 || true
+        fi
+      else
+        log "main exited but the old host is still shutting down; waiting without cancelling"
+        wait_hosts_gone 40 || true
       fi
-      log "main exited but the old host is still shutting down; waiting without cancelling"
-      wait_hosts_gone 40 || true
     fi
   fi
 fi

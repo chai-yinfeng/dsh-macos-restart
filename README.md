@@ -29,13 +29,12 @@ The two plugins overlap only at the header-seat level.
 ## Entry points
 
 - **Title-bar icon** in the top-right Session header. On by default.
-- **Sidebar-foot icon** beside Settings. Off by default; enable it in Settings.
 - **Settings → Desktop Restart**: status, last restart, logs, entry-point
   switches, and the restart button.
 - **`/restart-desktop`** command. Add `--force` to restart while a turn runs.
 - **Optional draggable floating button**, off by default, position remembered.
 
-The header, sidebar, floating button, Settings page, and command all call the
+The header, floating button, Settings page, and command all call the
 same Host operation.
 
 ## How it restarts
@@ -43,7 +42,8 @@ same Host operation.
 1. The Client sends `POST /plugins/dsh-restart/restart` with
    `{ "confirm": true }`.
 2. The Host checks loopback/same-origin, that this is the macOS desktop host,
-   that no plugin install/update is running, and whether a turn is running.
+   that no plugin install/update is running, and whether turns, queued input,
+   or background jobs are active.
 3. The Host writes a handoff record and an initial `state.json`, then starts an
    **independent one-shot opener** as a detached `/bin/sh`. The opener only
    waits and opens; it never kills. Do not use `launchctl submit` for this: in
@@ -55,12 +55,14 @@ same Host operation.
    child: it sees the IPC channel close and runs its own graceful shutdown, so
    session logs still land. The helper never escalates a normal restart to
    SIGKILL — Cancel must really cancel, and an unanswered dialog must not be
-   silently killed. If the **main process** is still alive 3 seconds after
-   SIGTERM, the helper records `cancelled`, the opener exits without opening,
-   and the UI shows **Restart cancelled**. If the main already exited and only
-   the old host is still flushing, the helper waits for the host without
-   cancelling — the opener may have already relaunched the app. Only the
-   explicit stale-manager **advanced** path uses SIGKILL, with its own warning.
+   silently killed. After SIGTERM it first waits 3 seconds for a quiet exit,
+   then records `waiting-confirmation` and keeps the helper and opener alive
+   for up to 60 more seconds. Choosing Quit during that window still reopens
+   the app automatically. If the app is still running when the window expires,
+   the helper records `cancelled` with note `quit-confirmation-timeout`. If the
+   main already exited and only the old host is still flushing, the helper
+   waits for the host without cancelling. Only the explicit stale-manager
+   **advanced** path uses SIGKILL, with its own warning.
 5. The opener/killer wait for the old main process to disappear and for the web
    port to be released, then run `open -a "/Applications/DeepSeek Harness.app"`.
    `open -a` on an already-running app activates it, so the two helpers cannot
@@ -73,7 +75,8 @@ same Host operation.
 
 - `~/.dsh/dsh-restart/state.json` records the last restart's phase:
   `queued → opener-started/killing → waiting-host → host-exited →
-  waiting-port → port-free → opening → opened` (or `failed`).
+  waiting-port → port-free → opening → opened` (or `waiting-confirmation` /
+  `cancelled` / `failed`).
 - Settings shows the last phase/time and one **Reveal latest log** button.
   `POST /plugins/dsh-restart/open-logs` does the same from the Host, so it works
   even when the page has lost its connection. It uses `open -R` (Finder reveal)
@@ -99,8 +102,9 @@ state flush. Use it only when the manager is actually stuck.
   `Host`/`Origin`, or only `Origin`; a loopback `Host` with no `Origin` is
   accepted, and a present `Origin` must match `Host`. `sec-fetch-site:
   cross-site` is rejected.
-- A running turn returns `409 busy`; the Client lists the affected session ids
-  and asks for a second confirmation before sending `force: true`.
+- Active turns, queued input, or background jobs return `409 busy`; the Client
+  lists the affected ids and asks for a second confirmation before sending
+  `force: true`.
 - A plugin install/update returns `423`. The only exception is the explicit
   advanced force path for a stale manager lock described above.
 - `allowRestart: false` in `cordis.patch.yml` disables the operation.
@@ -120,7 +124,7 @@ state flush. Use it only when the manager is actually stuck.
 - `lib/index.js` — Host routes (`/status`, `/restart`, `/open-logs`), gates,
   command, state, helper/opener scheduling.
 - `lib/helper.sh` — detached killer/opener helper (`--dry-run` supported).
-- `lib/client.js` — title-bar icon, sidebar action, Settings page, modal,
+- `lib/client.js` — title-bar icon, Settings page, modal,
   floating button, log actions.
 - `locale/{en,zh}.json` — Plugin Manager display metadata.
 - `README.zh.md` — Chinese README.
