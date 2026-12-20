@@ -3,16 +3,19 @@
 This package is published as `dsh-macos-restart` on npm. The local development
 copy remains `@local/dsh-restart`; the public artifact is generated from it.
 
-## Current status (2026-10-22)
+## Current status (2026-12-20 UTC)
 
-- npm: **`dsh-macos-restart@0.2.5` is published and `latest`**.
-- GitHub: <https://github.com/chai-yinfeng/dsh-macos-restart> (public, 0.2.5,
+- npm: **`dsh-macos-restart@0.2.7` is published and `latest`**.
+- GitHub: <https://github.com/chai-yinfeng/dsh-macos-restart> (public, 0.2.7,
   bilingual `README.md` / `README.zh.md`).
+- 0.2.7 removes the sidebar-footer restart entry and its setting; a forced
+  restart now waits for DeepSeek Harness's own quit confirmation and keeps the
+  opener alive, and busy detection also covers queued input and background jobs.
 - Catalog: the entry is prepared on the fork branch
   `chai-yinfeng/awesome-dsh-plugin:add-dsh-macos-restart`
   (`data/plugins/chai-yinfeng__dsh-macos-restart.yml`, category `dev`).
   The 1-day repository-age rule is satisfied. The automatic PR reminder was
-  cancelled; open the PR after npm 0.2.5 is published.
+  cancelled; the catalog PR still needs to be opened from that branch.
   Compare URL:
   <https://github.com/awesome-dsh-plugin/awesome-dsh-plugin/compare/main...chai-yinfeng:add-dsh-macos-restart?expand=1>
 
@@ -21,7 +24,7 @@ copy remains `@local/dsh-restart`; the public artifact is generated from it.
 | Field | Recommended |
 | --- | --- |
 | Public npm name | `dsh-macos-restart` (available at the time of writing) |
-| Version | `0.2.5` |
+| Version | `0.2.7` |
 | License | MIT |
 | GitHub repo | `https://github.com/chai-yinfeng/dsh-macos-restart` |
 | Catalog category | **Development & Runtime** (`dev`; the prepared entry uses it) |
